@@ -15,6 +15,7 @@ from deerflow_extension_boost import (
     BoostTaskLifecycle,
     BoostWriteGateMiddleware,
     MemoryBoostStore,
+    clear_active_engine,
     parse_boost_config,
 )
 
@@ -150,3 +151,93 @@ def test_observational_middleware_and_guardrail_provider() -> None:
         )
     )
     assert allowed_doc.allow is True
+
+
+def test_guardrail_provider_fail_closed_missing_context_subagent_and_extra_tools() -> None:
+    clear_active_engine()
+    unbound = BoostGuardrailProvider()
+
+    # Missing engine denies protected write tools, allows read tools
+    denied_no_engine = unbound.evaluate(
+        SimpleNamespace(
+            tool_name="write_file",
+            tool_input={"file_path": "src/a.py"},
+            user_id="alice",
+            thread_id="thread-A",
+            is_subagent=False,
+        )
+    )
+    assert denied_no_engine.allow is False
+    assert denied_no_engine.reasons[0].code == "boost.write_gate.missing_engine"
+
+    read_no_engine = unbound.evaluate(
+        SimpleNamespace(
+            tool_name="read_file",
+            tool_input={"file_path": "src/a.py"},
+            user_id="alice",
+            thread_id="thread-A",
+            is_subagent=False,
+        )
+    )
+    assert read_no_engine.allow is True
+
+    # Missing thread_id denies protected write tools; non-participating thread passes
+    store = MemoryBoostStore()
+    engine = BoostEngine(
+        parse_boost_config({"enforcement": "block", "extra_gated_tools": ["bash"]}),
+        store,
+        workspace_root="D:/repo",
+    )
+    engine.start("alice", "thread-A", "Harden auth")
+    provider = BoostGuardrailProvider(engine)
+
+    denied_no_thread = provider.evaluate(
+        SimpleNamespace(
+            tool_name="write_file",
+            tool_input={"file_path": "D:/repo/src/a.py"},
+            user_id="alice",
+            thread_id=None,
+            is_subagent=True,
+        )
+    )
+    assert denied_no_thread.allow is False
+    assert denied_no_thread.reasons[0].code == "boost.write_gate.missing_thread_id"
+
+    non_participating = provider.evaluate(
+        SimpleNamespace(
+            tool_name="write_file",
+            tool_input={"file_path": "D:/repo/src/a.py"},
+            user_id="alice",
+            thread_id="thread-no-boost",
+            is_subagent=False,
+        )
+    )
+    assert non_participating.allow is True
+
+    # Subagent + extra_gated_tools blocked during explore
+    sub_shell_denied = provider.evaluate(
+        SimpleNamespace(
+            tool_name="bash",
+            tool_input={"command": "echo hi > src/a.py"},
+            user_id="alice",
+            thread_id="thread-A",
+            is_subagent=True,
+        )
+    )
+    assert sub_shell_denied.allow is False
+    assert sub_shell_denied.reasons[0].code == "boost.write_gate.blocked"
+    assert sub_shell_denied.metadata["is_subagent"] is True
+
+    # Corrupted Boost state fails closed in block mode
+    store.put_raw_for_test("alice", "thread-corrupt", "{bad-json")
+    corrupt_denied = provider.evaluate(
+        SimpleNamespace(
+            tool_name="write_file",
+            tool_input={"file_path": "D:/repo/src/a.py"},
+            user_id="alice",
+            thread_id="thread-corrupt",
+            is_subagent=False,
+        )
+    )
+    assert corrupt_denied.allow is False
+    assert corrupt_denied.reasons[0].code == "boost.write_gate.blocked"

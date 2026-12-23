@@ -21,7 +21,7 @@ from deerflow_extension_api import (
 )
 
 from deerflow_extension_boost.config import parse_boost_config
-from deerflow_extension_boost.engine import BoostEngine, WriteGateDecision
+from deerflow_extension_boost.engine import BoostEngine, WriteGateDecision, is_gated_write_tool
 from deerflow_extension_boost.storage import MemoryBoostStore, SqliteBoostStore
 
 try:
@@ -51,6 +51,13 @@ def get_active_engine() -> BoostEngine | None:
     """Return the process-active BoostEngine registered by `install()`, if any."""
     with _ACTIVE_ENGINE_LOCK:
         return _ACTIVE_ENGINE
+
+
+def clear_active_engine() -> None:
+    """Clear the process-active BoostEngine reference (primarily for test isolation)."""
+    global _ACTIVE_ENGINE
+    with _ACTIVE_ENGINE_LOCK:
+        _ACTIVE_ENGINE = None
 
 
 class BoostGateError(PermissionError):
@@ -274,10 +281,21 @@ class BoostGuardrailProvider:
         storage_path: str | None = None,
         enforcement: str | None = None,
         allowed_write_patterns: Sequence[str] | None = None,
+        extra_gated_tools: Sequence[str] | None = None,
         workspace_root: str | None = None,
+        fail_closed_on_missing_context: bool = True,
     ) -> None:
         self._explicit_engine = engine
-        if engine is None and (storage_path is not None or enforcement is not None or allowed_write_patterns):
+        self._fail_closed_on_missing_context = fail_closed_on_missing_context
+        self._extra_gated_tools: tuple[str, ...] = tuple(
+            t.strip().lower() for t in (extra_gated_tools or ()) if isinstance(t, str) and t.strip()
+        )
+        if engine is None and (
+            storage_path is not None
+            or enforcement is not None
+            or allowed_write_patterns
+            or self._extra_gated_tools
+        ):
             raw_cfg: dict[str, Any] = {}
             if storage_path is not None:
                 raw_cfg["storage_path"] = storage_path
@@ -285,6 +303,8 @@ class BoostGuardrailProvider:
                 raw_cfg["enforcement"] = enforcement
             if allowed_write_patterns is not None:
                 raw_cfg["allowed_write_patterns"] = list(allowed_write_patterns)
+            if self._extra_gated_tools:
+                raw_cfg["extra_gated_tools"] = list(self._extra_gated_tools)
             cfg = parse_boost_config(raw_cfg)
             store = SqliteBoostStore(cfg.storage_path) if cfg.storage_path else MemoryBoostStore()
             self._explicit_engine = BoostEngine(cfg, store, workspace_root=workspace_root)
@@ -293,16 +313,67 @@ class BoostGuardrailProvider:
         return self._explicit_engine if self._explicit_engine is not None else get_active_engine()
 
     def evaluate(self, request: Any) -> BoostGuardrailDecision:
+        tool_name = str(getattr(request, "tool_name", "") or "")
         engine = self._resolve_engine()
+        extra_tools = engine.config.extra_gated_tools if engine is not None else self._extra_gated_tools
+
+        # Non-protected tools (read tools, boost_* tools, etc.) always pass.
+        if not is_gated_write_tool(tool_name, extra_tools):
+            return BoostGuardrailDecision(
+                allow=True,
+                policy_id=self.policy_id,
+                metadata={"action": "allow", "tool_name": tool_name},
+            )
+
+        is_subagent = bool(getattr(request, "is_subagent", False))
+
         if engine is None:
-            return BoostGuardrailDecision(allow=True)
+            reason = (
+                f"[deerflow-boost] Protected write tool {tool_name!r} denied because BoostGuardrailProvider "
+                "has no active BoostEngine bound (install the boost plugin or configure storage_path)."
+            )
+            if self._fail_closed_on_missing_context:
+                return BoostGuardrailDecision(
+                    allow=False,
+                    reasons=[BoostGuardrailReason(code="boost.write_gate.missing_engine", message=reason)],
+                    policy_id=self.policy_id,
+                    metadata={"action": "block", "tool_name": tool_name, "is_subagent": is_subagent},
+                )
+            logger.warning("%s", reason)
+            return BoostGuardrailDecision(
+                allow=True,
+                policy_id=self.policy_id,
+                metadata={"action": "warn", "tool_name": tool_name, "is_subagent": is_subagent},
+            )
+
+        if engine.config.enforcement == "off" or not engine.config.block_writes_before_execute:
+            return BoostGuardrailDecision(
+                allow=True,
+                policy_id=self.policy_id,
+                metadata={"action": "allow", "tool_name": tool_name, "is_subagent": is_subagent},
+            )
 
         thread_id = _non_empty_str(getattr(request, "thread_id", None))
         if not thread_id:
-            return BoostGuardrailDecision(allow=True)
+            reason = (
+                f"[deerflow-boost] Protected write tool {tool_name!r} denied because runtime context is "
+                "missing `thread_id`; Boost cannot verify whether this run is in a pre-execute gate."
+            )
+            if self._fail_closed_on_missing_context and engine.config.enforcement == "block":
+                return BoostGuardrailDecision(
+                    allow=False,
+                    reasons=[BoostGuardrailReason(code="boost.write_gate.missing_thread_id", message=reason)],
+                    policy_id=self.policy_id,
+                    metadata={"action": "block", "tool_name": tool_name, "is_subagent": is_subagent},
+                )
+            logger.warning("%s", reason)
+            return BoostGuardrailDecision(
+                allow=True,
+                policy_id=self.policy_id,
+                metadata={"action": "warn", "tool_name": tool_name, "is_subagent": is_subagent},
+            )
 
         owner = _non_empty_str(getattr(request, "user_id", None)) or "default"
-        tool_name = str(getattr(request, "tool_name", "") or "")
         tool_input = getattr(request, "tool_input", None)
         file_path = extract_target_file_path(tool_input if isinstance(tool_input, Mapping) else None)
 
@@ -317,14 +388,14 @@ class BoostGuardrailProvider:
                     )
                 ],
                 policy_id=self.policy_id,
-                metadata={"action": decision.action, "tool_name": tool_name},
+                metadata={"action": decision.action, "tool_name": tool_name, "is_subagent": is_subagent},
             )
         if decision.action == "warn" and decision.reason:
             logger.warning("%s", decision.reason)
         return BoostGuardrailDecision(
             allow=True,
             policy_id=self.policy_id,
-            metadata={"action": decision.action, "tool_name": tool_name},
+            metadata={"action": decision.action, "tool_name": tool_name, "is_subagent": is_subagent},
         )
 
     async def aevaluate(self, request: Any) -> BoostGuardrailDecision:

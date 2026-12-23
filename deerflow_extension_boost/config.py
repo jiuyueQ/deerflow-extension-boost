@@ -44,6 +44,7 @@ class BoostConfig:
     min_review_perspectives: int = 2
     review_perspectives: tuple[str, ...] = DEFAULT_REVIEW_PERSPECTIVES
     allowed_write_patterns: tuple[str, ...] = DEFAULT_ALLOWED_WRITE_PATTERNS
+    extra_gated_tools: tuple[str, ...] = ()
     require_automated_verification: bool = False
     critic_enabled: bool = True
     critic_model_role: str | None = None
@@ -101,6 +102,15 @@ def parse_boost_config(raw: Mapping[str, Any] | None) -> BoostConfig:
         "allowed_write_patterns",
         allow_empty=True,
     )
+    extra_gated_tools = tuple(
+        t.lower()
+        for t in _parse_str_tuple(
+            data.get("extra_gated_tools"),
+            (),
+            "extra_gated_tools",
+            allow_empty=True,
+        )
+    )
 
     require_auto = data.get("require_automated_verification", preset_auto_verify)
     if type(require_auto) is not bool:
@@ -145,6 +155,7 @@ def parse_boost_config(raw: Mapping[str, Any] | None) -> BoostConfig:
         min_review_perspectives=min_reviews,
         review_perspectives=review_perspectives,
         allowed_write_patterns=allowed_write_patterns,
+        extra_gated_tools=extra_gated_tools,
         require_automated_verification=require_auto,
         critic_enabled=critic_enabled,
         critic_model_role=critic_model_role,

@@ -61,15 +61,22 @@ deerflow-extension-boost/
 │   ├── sanitize.py             # 密钥脱敏、输出截断、路径白名单与防穿越
 │   ├── storage.py              # SQLite 多租户 (owner, thread_id) 持久化与损坏恢复
 │   ├── engine.py               # 5 阶段状态机、审查、验证、回退与写入门禁决策
-│   ├── critic.py               # 独立多视角 Critic 编排（对接 DeerFlow agent_runs + 超时/降级）
-│   ├── middleware.py           # TOOL_VISIBLE 写入拦截中间件（零私有宿主导入）
+│   ├── critic.py               # 独立多视角 Critic 编排（对接 DeerFlow ModelInvoker + 超时/降级）
+│   ├── middleware.py           # TOOL_VISIBLE 观察中间件 + GuardrailProvider 硬拦截（零私有宿主导入）
 │   └── plugin.py               # PluginContribution (13 ModelTool + 3 BackendAction) 组装
 └── tests/
     ├── test_engine.py          # 状态机、严格模式、回退、脱敏、多租户隔离与损坏恢复
-    ├── test_critic.py          # 独立 Critic 并发、blocker、超时/畸形 JSON 降级
-    ├── test_middleware.py      # 三档写入门禁、白名单与多租户隔离
+    ├── test_critic.py          # 独立 Critic 并发、blocker、超时/畸形 JSON/Schema 降级
+    ├── test_middleware.py      # 三档写入门禁、GuardrailProvider 缺失上下文拒绝、lead/subagent 与多租户隔离
+    ├── test_guardrail_host_integration.py  # 真实 DeerFlow GuardrailMiddleware 宿主回归测试
     └── test_install.py         # 完整 DeerFlow ExtensionRegistry 契约集成测试与 manifest 校验
 ```
+
+### 2.3 写入门禁覆盖边界
+
+- **保证覆盖**：启用 `guardrails.provider.use: deerflow_extension_boost:BoostGuardrailProvider`（`fail_closed: true`）后，覆盖内置 12 个文件写入工具及可选 `extra_gated_tools`，同时作用于同一线程的 Lead Agent 与 Subagent；当受保护写入工具缺少绑定 `BoostEngine`、缺少 `thread_id` 或 SQLite 状态损坏时默认拒绝（`fail_closed_on_missing_context=True`）。
+- **正常放行**：存在有效 `BoostEngine` 和 `thread_id` 且无活跃 Boost 会话的普通线程，以及只读工具和白名单文档路径（`docs/**`、`*.md`、`.deerflow/**`）。
+- **默认不覆盖**：通用 shell/命令执行工具（如 `bash`）默认不拦截以免阻碍只读探索；需要严格限制时可配置 `extra_gated_tools` 或结合 DeerFlow 沙箱 / OAP 策略。仅启用 `plugins:` 而不配 `guardrails.provider` 时，DeerFlow 0.2.x 的 `IsolatedMiddleware` 仅作观察审计。
 
 ---
 

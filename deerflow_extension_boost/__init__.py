@@ -16,7 +16,13 @@ from deerflow_extension_boost.critic import (
     parse_critic_payload,
     run_independent_critic_review,
 )
-from deerflow_extension_boost.engine import ActionResult, BoostEngine, GateCheck, WriteGateDecision
+from deerflow_extension_boost.engine import (
+    ActionResult,
+    BoostEngine,
+    GateCheck,
+    WriteGateDecision,
+    is_gated_write_tool,
+)
 from deerflow_extension_boost.middleware import (
     BoostGateError,
     BoostGuardrailDecision,
@@ -26,6 +32,7 @@ from deerflow_extension_boost.middleware import (
     BoostTaskBinding,
     BoostTaskLifecycle,
     BoostWriteGateMiddleware,
+    clear_active_engine,
     get_active_engine,
     register_active_engine,
 )
@@ -58,9 +65,11 @@ __all__ = [
     "WriteGateDecision",
     "build_critic_messages",
     "build_plugin_contribution",
+    "clear_active_engine",
     "create_boost_runtime",
     "get_active_engine",
     "install",
+    "is_gated_write_tool",
     "matches_allowed_write_path",
     "parse_boost_config",
     "parse_critic_payload",

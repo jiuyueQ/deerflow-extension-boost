@@ -36,6 +36,14 @@ WRITE_TOOL_NAMES = frozenset(
 )
 
 
+def is_gated_write_tool(tool_name: str, extra_tools: tuple[str, ...] = ()) -> bool:
+    """Return True if `tool_name` is in the built-in write-tool set or operator extra_gated_tools."""
+    normalized = tool_name.strip().lower()
+    if not normalized:
+        return False
+    return normalized in WRITE_TOOL_NAMES or normalized in extra_tools
+
+
 @dataclass(frozen=True, slots=True)
 class GateCheck:
     allowed: bool
@@ -647,11 +655,19 @@ class BoostEngine:
         if self.config.enforcement == "off" or not self.config.block_writes_before_execute:
             return WriteGateDecision(allowed=True, action="allow")
 
-        normalized_tool = tool_name.strip().lower()
-        if normalized_tool not in WRITE_TOOL_NAMES:
+        if not is_gated_write_tool(tool_name, self.config.extra_gated_tools):
             return WriteGateDecision(allowed=True, action="allow")
 
-        state, _ = self.get_state(owner, thread_id)
+        state, warning = self.get_state(owner, thread_id)
+        if warning is not None:
+            reason = (
+                f"[deerflow-boost] Write tool {tool_name!r} blocked because Boost session state is corrupted "
+                f"({warning}). Run `boost_start` or `reset` to recover before editing."
+            )
+            if self.config.enforcement == "warn":
+                return WriteGateDecision(allowed=True, action="warn", reason=reason)
+            return WriteGateDecision(allowed=False, action="block", reason=reason)
+
         if state is None or state["status"] != "active" or state["phase"] not in PRE_EXECUTE_PHASES:
             return WriteGateDecision(allowed=True, action="allow")
 

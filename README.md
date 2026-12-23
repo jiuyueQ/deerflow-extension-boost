@@ -69,6 +69,7 @@ plugins:
       default_profile: "standard"       # standard | strict
       enforcement: "block"              # block | warn | off
       block_writes_before_execute: true
+      extra_gated_tools: []             # optional: add shell/command tools (e.g. ["bash"]) if you want them gated too
       min_review_perspectives: 2
       critic_enabled: true
       critic_model_role: "critic"       # or null to use the "default" role
@@ -83,6 +84,22 @@ guardrails:
   provider:
     use: deerflow_extension_boost:BoostGuardrailProvider
 ```
+
+---
+
+## Enforcement Boundary & Scope
+
+To keep operational guarantees unambiguous, `deerflow-extension-boost` distinguishes between **covered operations** and **out-of-scope operations**:
+
+| Runtime Context / Operation | Behavior (with `BoostGuardrailProvider` + `enforcement: "block"`) |
+| --- | --- |
+| **Built-in file-write tools** (`write`, `edit`, `multiedit`, `patch`, `apply_patch`, `write_file`, `edit_file`, `create_file`, `str_replace`, `str_replace_editor`, `replace_file_content`, `multi_replace_file_content`) during `explore` / `plan` / `review` | **Denied** (returns error `ToolMessage` before tool execution; covers both **lead agents** and **subagents** sharing the thread). |
+| **Allowlisted documentation paths** (`docs/**`, `*.md`, `.deerflow/**`, with `..` traversal rejection) | **Allowed** in pre-execute phases so plans and specs can be written safely. |
+| **Read-only tools & `boost_*` governance tools** | **Allowed** in all phases. |
+| **Explicitly non-participating threads** (valid `BoostEngine` + valid `thread_id`, no active Boost session) | **Allowed** — normal DeerFlow runs without Boost are unaffected. |
+| **Unexpected missing context on protected write tools** (missing bound `BoostEngine` or missing `thread_id`, or corrupted Boost SQLite state) | **Denied** (`fail_closed_on_missing_context=True` by default, returning `boost.write_gate.missing_engine` / `boost.write_gate.missing_thread_id`). |
+| **Arbitrary shell / code-execution tools** (`bash`, `execute_command`, etc.) | **Not gated by default**, because shell commands are commonly needed for read-only exploration (`git status`, `rg`, `pytest`). Operators requiring stricter containment before `execute` can add shell tool names to `extra_gated_tools` (which blocks all calls to those tools before `execute`) or combine Boost with DeerFlow sandbox / OAP command policies. |
+| **Plugin-only deployment without `guardrails.provider`** | **Observational only** — DeerFlow 0.2.x wraps `registry.middlewares(...)` in `IsolatedMiddleware` (fail-open). Enable `guardrails.provider: deerflow_extension_boost:BoostGuardrailProvider` for hard pre-tool-call blocking. |
 
 ---
 
