@@ -20,8 +20,16 @@ from deerflow_extension_boost import (
 )
 
 
-def _make_request(task_store: ExtensionData, tool_name: str, args: dict) -> SimpleNamespace:
-    runtime = SimpleNamespace(context={EXTENSION_TASK_STORE_KEY: task_store})
+def _make_request(
+    task_store: ExtensionData,
+    tool_name: str,
+    args: dict,
+    *,
+    user_id: str = "alice",
+) -> SimpleNamespace:
+    runtime = SimpleNamespace(
+        context={EXTENSION_TASK_STORE_KEY: task_store, "user_id": user_id}
+    )
     return SimpleNamespace(tool_call={"name": tool_name, "args": args}, runtime=runtime)
 
 
@@ -47,7 +55,6 @@ def _setup_plan_phase(enforcement: str) -> tuple[BoostEngine, BoostWriteGateMidd
                 run_id="run-1",
                 thread_id="thread-A",
                 kind="lead",
-                metadata={"user_id": "alice"},
             ),
         )
     )
@@ -92,7 +99,6 @@ def test_middleware_blocks_source_writes_allows_docs_and_isolates_threads() -> N
                 run_id="run-2",
                 thread_id="thread-B",
                 kind="lead",
-                metadata={"user_id": "alice"},
             ),
         )
     )

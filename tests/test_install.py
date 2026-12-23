@@ -18,7 +18,6 @@ from deerflow_extension_api import (
     ModelInvocationResult,
     Placement,
     PluginContribution,
-    TestRegistry,
     ToolContext,
 )
 
@@ -26,13 +25,13 @@ import deerflow_extension_boost
 from deerflow_extension_boost import PLUGIN_NAMESPACE, install
 
 
-class FullHostTestRegistry(TestRegistry):
-    """Extends official TestRegistry to also record plugins, middlewares, and task lifecycles."""
+class FullHostTestRegistry:
+    """Minimal host registry fake compatible with deerflow-extension-api 0.2.7 through 0.2.16+."""
 
     def __init__(self, *, support_plugins: bool = True) -> None:
-        super().__init__()
         self._support_plugins = support_plugins
         self.plugins: list[PluginContribution] = []
+        self.services: list[object] = []
         self.middleware_contributors: list[object] = []
         self.task_lifecycles: list[object] = []
 
@@ -42,10 +41,13 @@ class FullHostTestRegistry(TestRegistry):
         self.plugins.append(contribution)
         return True
 
-    def middlewares(self, contributor) -> None:
+    def service(self, service: object) -> None:
+        self.services.append(service)
+
+    def middlewares(self, contributor: object) -> None:
         self.middleware_contributors.append(contributor)
 
-    def task_lifecycle(self, contributor) -> None:
+    def task_lifecycle(self, contributor: object) -> None:
         self.task_lifecycles.append(contributor)
 
 
@@ -121,7 +123,7 @@ def test_full_host_plugin_lifecycle_and_backend_action_authz(tmp_path: Path) -> 
     tools = {t.name: t for t in contrib.tools}
     actions = {a.name: a for a in contrib.backend}
     principal = ExtensionPrincipal(user_id="alice", is_admin=False)
-    tool_ctx = ToolContext(principal=principal, settings={}, thread_id="thr-100", run_id="run-1")
+    tool_ctx = ToolContext(principal=principal, settings={}, thread_id="thr-100")
 
     async def _run_e2e() -> None:
         r_start = await tools["boost_start"].handler({"goal": "Add rate limiter"}, tool_ctx)
