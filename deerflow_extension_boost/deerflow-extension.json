@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "community.boost",
+  "category": "governance",
+  "icon": "shield",
+  "docs_url": "https://github.com/jiuyueQ/deerflow-extension-boost#readme",
+  "locales": {
+    "en-US": {
+      "title": "Boost Governance Gate",
+      "description": "Enforce structured deep thinking, strategic planning, independent multi-perspective critic reviews, pre-execute write locks, and strict verification gates for complex DeerFlow tasks.",
+      "usage": [
+        {
+          "title": "Start a Boost session",
+          "description": "Ask the agent to call boost_start with a clear goal (standard or strict profile) before modifying code."
+        },
+        {
+          "title": "Run multi-perspective critic review",
+          "description": "In the review phase, invoke boost_run_critic_review to run independent adversarial critiques via DeerFlow AgentRuns and resolve any blockers."
+        },
+        {
+          "title": "Pass verification before completion",
+          "description": "Record real automated checks with boost_record_verification (secrets are auto-redacted) before calling boost_complete."
+        }
+      ]
+    },
+    "zh-CN": {
+      "title": "Boost 深度思考与门禁治理",
+      "description": "为复杂 DeerFlow 任务提供五阶段状态机（探索 → 规划 → 多视角独立审查 → 受控实施 → 严格验证）、实施前源码写入拦截中间件及自动脱敏验证门禁。",
+      "usage": [
+        {
+          "title": "启动 Boost 会话",
+          "description": "在改动代码前调用 boost_start 设定任务目标与档位（standard 或 strict），进入深度探索与规划阶段。"
+        },
+        {
+          "title": "运行独立多视角 Critic 审查",
+          "description": "在 review 阶段调用 boost_run_critic_review，基于 DeerFlow AgentRuns 发起多视角对抗审查并解决全部 blocker。"
+        },
+        {
+          "title": "通过验证门禁后结案",
+          "description": "在 verify 阶段通过 boost_record_verification 记录真实测试/构建证据（自动脱敏密钥），通过门禁后再调用 boost_complete。"
+        }
+      ]
+    }
+  }
+}
